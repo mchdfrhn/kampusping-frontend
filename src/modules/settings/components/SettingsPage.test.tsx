@@ -104,6 +104,10 @@ describe('SettingsPage', () => {
     // the API returns HH:MM:SS, the time input shows HH:MM
     expect(field(/^Jam mulai/)).toHaveValue('08:00');
     expect(field(/^Jam selesai/)).toHaveValue('17:00');
+    // 24-hour text fields, never the browser's time input (which may show AM/PM)
+    expect(field(/^Jam mulai/)).toHaveAttribute('type', 'text');
+    expect(field(/^Jam selesai/)).toHaveAttribute('type', 'text');
+    expect(field(/^Jam selesai/)).toHaveAttribute('placeholder', 'JJ:MM');
     for (const day of ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat']) {
       expect(screen.getByRole('checkbox', { name: day })).toBeChecked();
     }
@@ -265,6 +269,16 @@ describe('SettingsPage', () => {
   });
 
   it.each([
+    [
+      'end hour is past 23',
+      () => setValue(/^Jam selesai/, '24:00'),
+      'Jam selesai harus berformat 24 jam (JJ:MM), misalnya 17:00.',
+    ],
+    [
+      'minute is past 59',
+      () => setValue(/^Jam mulai/, '08:60'),
+      'Jam mulai harus berformat 24 jam (JJ:MM), misalnya 17:00.',
+    ],
     [
       'start is not before end',
       () => setValue(/^Jam mulai/, '17:00'),

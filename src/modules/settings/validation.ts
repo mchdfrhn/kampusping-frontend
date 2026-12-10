@@ -49,8 +49,16 @@ export const SETTINGS_FIELDS = [
 const text = (label: string, max: number) =>
   z.string().trim().max(max, `${label} maksimal ${max} karakter.`);
 
+/** 24-hour `HH:MM` (the API answers `HH:MM:SS`; the form shows and sends `HH:MM`). */
 const time = (label: string) =>
-  z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, `${label} wajib diisi dengan format jam yang valid.`);
+  z
+    .string()
+    .trim()
+    .min(1, `${label} wajib diisi.`)
+    .regex(
+      /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/,
+      `${label} harus berformat 24 jam (JJ:MM), misalnya 17:00.`,
+    );
 
 const integer = (
   label: string,

@@ -164,16 +164,24 @@ export const SettingsForm = ({ settings, canUpdate, onSave }: Props) => {
                   <RHFTextField<SettingsFormValues>
                     name="window_start"
                     label="Jam mulai"
-                    type="time"
+                    placeholder="JJ:MM"
+                    helperText="Format 24 jam, misalnya 06:00."
                     disabled={readOnly || busy}
-                    slotProps={{ inputLabel: { shrink: true } }}
+                    slotProps={{
+                      inputLabel: { shrink: true },
+                      htmlInput: { inputMode: 'numeric', maxLength: 5, autoComplete: 'off' },
+                    }}
                   />
                   <RHFTextField<SettingsFormValues>
                     name="window_end"
                     label="Jam selesai"
-                    type="time"
+                    placeholder="JJ:MM"
+                    helperText="Format 24 jam, misalnya 17:00."
                     disabled={readOnly || busy}
-                    slotProps={{ inputLabel: { shrink: true } }}
+                    slotProps={{
+                      inputLabel: { shrink: true },
+                      htmlInput: { inputMode: 'numeric', maxLength: 5, autoComplete: 'off' },
+                    }}
                   />
                 </Box>
                 <Controller
