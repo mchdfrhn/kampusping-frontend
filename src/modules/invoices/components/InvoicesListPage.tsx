@@ -1,7 +1,9 @@
 'use client';
 
 import CheckCircleOutlineOutlinedIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
+import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import RefreshOutlinedIcon from '@mui/icons-material/RefreshOutlined';
+import RestoreFromTrashOutlinedIcon from '@mui/icons-material/RestoreFromTrashOutlined';
 import UndoOutlinedIcon from '@mui/icons-material/UndoOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -14,13 +16,15 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import type { GridColDef } from '@mui/x-data-grid';
 import type { Dayjs } from 'dayjs';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { AppActionConfirmDialog } from '@/components/base/AppActionConfirmDialog';
 import { AppConfirmDialog } from '@/components/base/AppConfirmDialog';
 import { AppDataGrid } from '@/components/base/AppDataGrid';
 import { AppDatePicker } from '@/components/base/AppDatePicker';
 import { AppSearchField } from '@/components/base/AppSearchField';
 import { AppStatusChip } from '@/components/base/AppStatusChip';
+import { AppTabs } from '@/components/base/AppTabs';
 import { gridActionButtonSx } from '@/components/base/styles/gridActionButtonStyles';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { permissions } from '@/core/auth/permissions';
@@ -29,17 +33,21 @@ import { routes } from '@/core/config/route.config';
 import { useServerGrid } from '@/core/hooks/useServerGrid';
 import { getErrorMessage } from '@/core/http/api-error';
 import { useNotify } from '@/core/notify/NotifyProvider';
-import { DATE_API_FORMAT, formatDisplayDate } from '@/core/utils/date.util';
+import { DATE_API_FORMAT, formatDisplayDate, formatDisplayDateTime } from '@/core/utils/date.util';
 import { formatRupiah } from '@/core/utils/format.util';
 import { getActionColumnWidth } from '@/core/utils/grid-action-column.util';
 
 import {
+  DELETE_INVOICE_TEXT,
   INVOICE_SOURCE_LABELS,
   INVOICE_STATUS_LABELS,
   INVOICE_STATUS_OPTIONS,
   INVOICE_STATUS_TONES,
+  INVOICE_VIEW_TABS,
+  type InvoiceView,
   MARK_PAID_TEXT,
   MARK_UNPAID_TEXT,
+  RESTORE_INVOICE_TEXT,
 } from '../constants';
 import { invoicesService } from '../services/invoices.service';
 import type { InvoiceFilterOptions, InvoiceFilters, InvoiceRecord, InvoiceStatus } from '../types';
@@ -54,17 +62,31 @@ export const InvoicesListPage = () => {
   const notify = useNotify();
   const canUpdate = usePermission(permissions.invoicesUpdate);
 
+  const [view, setView] = useState<InvoiceView>('active');
   const [status, setStatus] = useState<InvoiceStatus | ''>('');
   const [semester, setSemester] = useState('');
   const [dueFrom, setDueFrom] = useState<Dayjs | null>(null);
   const [dueTo, setDueTo] = useState<Dayjs | null>(null);
   const [target, setTarget] = useState<InvoiceRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<InvoiceRecord | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<InvoiceRecord | null>(null);
   const [filterOptions, setFilterOptions] = useState<InvoiceFilterOptions>({ semesters: [] });
+
+  const isDeletedView = view === 'deleted';
+
+  const loadFilterOptions = useCallback(async (deletedView: boolean) => {
+    try {
+      const options = await invoicesService.filterOptions(deletedView);
+      setFilterOptions(options);
+    } catch {
+      setFilterOptions({ semesters: [] });
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     invoicesService
-      .filterOptions()
+      .filterOptions(isDeletedView)
       .then((options) => {
         if (!cancelled) setFilterOptions(options);
       })
@@ -74,7 +96,7 @@ export const InvoicesListPage = () => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isDeletedView]);
 
   const dueFromParam = toApiDate(dueFrom);
   const dueToParam = toApiDate(dueTo);
@@ -84,8 +106,9 @@ export const InvoicesListPage = () => {
       semester: semester || undefined,
       due_from: dueFromParam,
       due_to: dueToParam,
+      deleted: isDeletedView ? true : undefined,
     }),
-    [status, semester, dueFromParam, dueToParam],
+    [status, semester, dueFromParam, dueToParam, isDeletedView],
   );
 
   const grid = useServerGrid<InvoiceRecord, InvoiceFilters>({
@@ -99,6 +122,11 @@ export const InvoicesListPage = () => {
   const nextStatus: InvoiceStatus = target?.status === 'paid' ? 'unpaid' : 'paid';
   const dialogText = nextStatus === 'unpaid' ? MARK_UNPAID_TEXT : MARK_PAID_TEXT;
 
+  const handleViewChange = (_event: React.SyntheticEvent, nextView: InvoiceView) => {
+    setView(nextView);
+    setSemester('');
+  };
+
   const handleConfirm = async () => {
     if (!target) return;
     try {
@@ -110,6 +138,32 @@ export const InvoicesListPage = () => {
       setTarget(null);
       // Also after a failure: a 404 or a concurrent change means the row on screen is stale.
       await grid.reload();
+    }
+  };
+
+  const handleDeleteConfirm = async (reason?: string) => {
+    if (!deleteTarget) return;
+    try {
+      await invoicesService.remove(deleteTarget.id, reason);
+      notify.success('Tagihan berhasil dihapus.');
+    } catch (error) {
+      notify.error(getErrorMessage(error, 'Gagal menghapus tagihan.'));
+    } finally {
+      setDeleteTarget(null);
+      await Promise.all([grid.reload(), loadFilterOptions(isDeletedView)]);
+    }
+  };
+
+  const handleRestoreConfirm = async () => {
+    if (!restoreTarget) return;
+    try {
+      await invoicesService.restore(restoreTarget.id);
+      notify.success('Tagihan berhasil dipulihkan.');
+    } catch (error) {
+      notify.error(getErrorMessage(error, 'Gagal memulihkan tagihan.'));
+    } finally {
+      setRestoreTarget(null);
+      await Promise.all([grid.reload(), loadFilterOptions(isDeletedView)]);
     }
   };
 
@@ -239,44 +293,102 @@ export const InvoicesListPage = () => {
           />
         ),
       },
-      {
-        field: 'paid_at',
-        headerName: 'Dibayar pada',
-        minWidth: 110,
-        flex: 0.6,
-        sortable: false,
-        valueFormatter: (value) => formatDisplayDate(value ? String(value) : null),
-      },
-      {
-        field: 'paid_via',
-        headerName: 'Kanal bayar',
-        minWidth: 95,
-        flex: 0.5,
-        sortable: false,
-        valueFormatter: (value) =>
-          value ? INVOICE_SOURCE_LABELS[value as keyof typeof INVOICE_SOURCE_LABELS] : '-',
-      },
-      {
-        field: 'source',
-        headerName: 'Sumber',
-        minWidth: 85,
-        flex: 0.4,
-        sortable: false,
-        valueFormatter: (value) =>
-          INVOICE_SOURCE_LABELS[value as keyof typeof INVOICE_SOURCE_LABELS],
-      },
     ];
-    if (!canUpdate) return base;
+
+    const viewColumns: GridColDef<InvoiceRecord>[] = isDeletedView
+      ? [
+          ...base,
+          {
+            field: 'deleted_at',
+            headerName: 'Dihapus pada',
+            minWidth: 150,
+            flex: 0.75,
+            valueFormatter: (value) => formatDisplayDateTime(value ? String(value) : null),
+          },
+          {
+            field: 'deleted_by',
+            headerName: 'Dihapus oleh',
+            minWidth: 150,
+            flex: 0.75,
+            sortable: false,
+            valueFormatter: (value) => (value ? String(value) : '-'),
+          },
+          {
+            field: 'delete_reason',
+            headerName: 'Alasan hapus',
+            minWidth: 180,
+            flex: 1,
+            sortable: false,
+            renderCell: ({ row }) => {
+              const reason = row.delete_reason || '-';
+              return (
+                <Tooltip title={reason}>
+                  <Typography noWrap sx={{ width: '100%' }} variant="body2">
+                    {reason}
+                  </Typography>
+                </Tooltip>
+              );
+            },
+          },
+        ]
+      : [
+          ...base,
+          {
+            field: 'paid_at',
+            headerName: 'Dibayar pada',
+            minWidth: 110,
+            flex: 0.6,
+            sortable: false,
+            valueFormatter: (value) => formatDisplayDate(value ? String(value) : null),
+          },
+          {
+            field: 'paid_via',
+            headerName: 'Kanal bayar',
+            minWidth: 95,
+            flex: 0.5,
+            sortable: false,
+            valueFormatter: (value) =>
+              value ? INVOICE_SOURCE_LABELS[value as keyof typeof INVOICE_SOURCE_LABELS] : '-',
+          },
+          {
+            field: 'source',
+            headerName: 'Sumber',
+            minWidth: 85,
+            flex: 0.4,
+            sortable: false,
+            valueFormatter: (value) =>
+              INVOICE_SOURCE_LABELS[value as keyof typeof INVOICE_SOURCE_LABELS],
+          },
+        ];
+
+    if (!canUpdate) return viewColumns;
 
     return [
-      ...base,
+      ...viewColumns,
       {
         field: '__actions__',
         headerName: 'Aksi',
         sortable: false,
         filterable: false,
-        width: getActionColumnWidth(1),
+        width: getActionColumnWidth(isDeletedView ? 1 : 2),
         renderCell: ({ row }) => {
+          if (isDeletedView) {
+            return (
+              <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', height: '100%' }}>
+                <Tooltip title={RESTORE_INVOICE_TEXT.title}>
+                  <IconButton
+                    aria-label={`Pulihkan ${row.invoice_code}`}
+                    size="small"
+                    sx={gridActionButtonSx.approve}
+                    onClick={() => setRestoreTarget(row)}
+                  >
+                    <RestoreFromTrashOutlinedIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              </Stack>
+            );
+          }
+
           const paid = row.status === 'paid';
           const label = paid ? MARK_UNPAID_TEXT.title : MARK_PAID_TEXT.title;
           return (
@@ -295,12 +407,22 @@ export const InvoicesListPage = () => {
                   )}
                 </IconButton>
               </Tooltip>
+              <Tooltip title={DELETE_INVOICE_TEXT.title}>
+                <IconButton
+                  aria-label={`Hapus ${row.invoice_code}`}
+                  size="small"
+                  sx={gridActionButtonSx.delete}
+                  onClick={() => setDeleteTarget(row)}
+                >
+                  <DeleteOutlineOutlinedIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
             </Stack>
           );
         },
       },
     ];
-  }, [canUpdate]);
+  }, [canUpdate, isDeletedView]);
 
   return (
     <>
@@ -331,6 +453,9 @@ export const InvoicesListPage = () => {
           overflow: 'hidden',
         }}
       >
+        <Box sx={{ mb: 2 }}>
+          <AppTabs items={INVOICE_VIEW_TABS} value={view} onChange={handleViewChange} />
+        </Box>
         <Box sx={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
           <AppSearchField
             placeholder="Cari kode tagihan, NIM, atau nama"
@@ -387,6 +512,41 @@ export const InvoicesListPage = () => {
         confirmColor={nextStatus === 'paid' ? 'success' : 'primary'}
         onConfirm={handleConfirm}
         onClose={() => setTarget(null)}
+      />
+
+      <AppActionConfirmDialog
+        open={Boolean(deleteTarget)}
+        title={DELETE_INVOICE_TEXT.title}
+        message={DELETE_INVOICE_TEXT.effect}
+        summary={
+          deleteTarget
+            ? [
+                { label: 'Kode tagihan', value: deleteTarget.invoice_code, emphasize: true },
+                {
+                  label: 'Mahasiswa',
+                  value: `${deleteTarget.student.name} (${deleteTarget.student.nim})`,
+                },
+                { label: 'Nominal', value: formatRupiah(deleteTarget.amount) },
+                { label: 'Status', value: INVOICE_STATUS_LABELS[deleteTarget.status] },
+              ]
+            : null
+        }
+        confirmText={DELETE_INVOICE_TEXT.confirm}
+        confirmColor="error"
+        notesLabel={DELETE_INVOICE_TEXT.notesLabel}
+        notesPlaceholder={DELETE_INVOICE_TEXT.notesPlaceholder}
+        onConfirm={handleDeleteConfirm}
+        onClose={() => setDeleteTarget(null)}
+      />
+
+      <AppConfirmDialog
+        open={Boolean(restoreTarget)}
+        title={RESTORE_INVOICE_TEXT.title}
+        message={`${RESTORE_INVOICE_TEXT.title}: ${restoreTarget?.invoice_code ?? ''} (${restoreTarget?.student.name ?? ''}, status terakhir: ${restoreTarget ? INVOICE_STATUS_LABELS[restoreTarget.status] : ''}). ${RESTORE_INVOICE_TEXT.effect}`}
+        confirmText={RESTORE_INVOICE_TEXT.confirm}
+        confirmColor="success"
+        onConfirm={handleRestoreConfirm}
+        onClose={() => setRestoreTarget(null)}
       />
     </>
   );
