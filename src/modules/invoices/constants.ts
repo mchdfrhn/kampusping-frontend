@@ -33,3 +33,26 @@ export const MARK_PAID_TEXT = {
   confirm: 'Tandai lunas',
   effect: 'Pengingat WhatsApp untuk tagihan ini akan dihentikan.',
 };
+
+export type InvoiceView = 'active' | 'deleted';
+
+export const INVOICE_VIEW_TABS: Array<{ value: InvoiceView; label: string }> = [
+  { value: 'active', label: 'Aktif' },
+  { value: 'deleted', label: 'Terhapus' },
+];
+
+export const DELETE_INVOICE_TEXT = {
+  title: 'Hapus tagihan',
+  confirm: 'Hapus tagihan',
+  effect:
+    'Tagihan akan disembunyikan dari daftar aktif, dikeluarkan dari rekap dasbor/laporan, dan pengingat WhatsApp yang masih antre akan dibatalkan. Tagihan masih dapat dipulihkan dari tab Terhapus.',
+  notesLabel: 'Alasan penghapusan',
+  notesPlaceholder: 'Contoh: Dihapus di Civitas, salah input, atau data trial (opsional)',
+};
+
+export const RESTORE_INVOICE_TEXT = {
+  title: 'Pulihkan tagihan',
+  confirm: 'Pulihkan tagihan',
+  effect:
+    'Tagihan akan dikembalikan ke daftar aktif dengan status terakhirnya dan dihitung kembali pada rekap dasbor/laporan.',
+};

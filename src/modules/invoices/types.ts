@@ -29,6 +29,9 @@ export type InvoiceRecord = {
   exempt_reason: string | null;
   exempt_until: string | null;
   escalated_at: string | null;
+  deleted_at?: string | null;
+  deleted_by?: string | null;
+  delete_reason?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -40,6 +43,7 @@ export type InvoiceFilters = {
   due_from?: string;
   /** `YYYY-MM-DD` */
   due_to?: string;
+  deleted?: boolean;
 };
 
 export type InvoiceFilterOptions = {

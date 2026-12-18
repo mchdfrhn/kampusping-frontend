@@ -18,6 +18,8 @@ vi.mock('../services/invoices.service', () => ({
     list: vi.fn(),
     filterOptions: vi.fn(),
     setStatus: vi.fn(),
+    remove: vi.fn(),
+    restore: vi.fn(),
   },
 }));
 
@@ -223,5 +225,95 @@ describe('InvoicesListPage', () => {
 
     expect(await screen.findByText('INV-2026-001')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Tandai/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Hapus/ })).not.toBeInTheDocument();
+  });
+
+  it('asks for confirmation with optional reason before deleting and reloads after confirm', async () => {
+    service.remove.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('INV-2026-001');
+
+    await user.click(screen.getByRole('button', { name: 'Hapus INV-2026-001' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Hapus tagihan' })).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('Alasan penghapusan'), 'Data trial');
+    await user.click(within(dialog).getByRole('button', { name: 'Hapus tagihan' }));
+
+    await waitFor(() => expect(service.remove).toHaveBeenCalledWith(1, 'Data trial'));
+    expect(await screen.findByText('Tagihan berhasil dihapus.')).toBeInTheDocument();
+    await waitFor(() => expect(service.list).toHaveBeenCalledTimes(2));
+  });
+
+  it('does not delete when the delete confirmation is dismissed', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('INV-2026-001');
+
+    await user.click(screen.getByRole('button', { name: 'Hapus INV-2026-001' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Batal' }));
+
+    expect(service.remove).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('switches to Terhapus tab, displays deletion metadata and restores an invoice', async () => {
+    const deletedInvoice = makeInvoice({
+      id: 3,
+      invoice_code: 'INV-2026-DEL',
+      deleted_at: '2026-11-20T03:00:00Z',
+      deleted_by: 'staf@example.com',
+      delete_reason: 'Dihapus di Civitas',
+    });
+    service.list.mockImplementation(async (query) =>
+      query.deleted ? pageOf([deletedInvoice]) : pageOf([makeInvoice(), paidInvoice]),
+    );
+    service.restore.mockResolvedValue({ ...deletedInvoice, deleted_at: null });
+
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('INV-2026-001');
+
+    await user.click(screen.getByRole('tab', { name: 'Terhapus' }));
+
+    expect(await screen.findByText('INV-2026-DEL')).toBeInTheDocument();
+    expect(service.list).toHaveBeenLastCalledWith(expect.objectContaining({ deleted: true }));
+    expect(service.filterOptions).toHaveBeenLastCalledWith(true);
+    expect(screen.getByText('staf@example.com')).toBeInTheDocument();
+    expect(screen.getByText('Dihapus di Civitas')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Tandai/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Hapus/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Pulihkan INV-2026-DEL' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/status terakhir: Belum lunas/i)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Pulihkan tagihan' }));
+
+    await waitFor(() => expect(service.restore).toHaveBeenCalledWith(3));
+    expect(await screen.findByText('Tagihan berhasil dipulihkan.')).toBeInTheDocument();
+  });
+
+  it('hides restore action on Terhapus tab without invoices:update', async () => {
+    signIn(['invoices:read']);
+    const deletedInvoice = makeInvoice({
+      id: 3,
+      invoice_code: 'INV-2026-DEL',
+      deleted_at: '2026-11-20T03:00:00Z',
+      deleted_by: 'staf@example.com',
+      delete_reason: null,
+    });
+    service.list.mockImplementation(async (query) =>
+      query.deleted ? pageOf([deletedInvoice]) : pageOf([makeInvoice()]),
+    );
+
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('INV-2026-001');
+
+    await user.click(screen.getByRole('tab', { name: 'Terhapus' }));
+    expect(await screen.findByText('INV-2026-DEL')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Pulihkan/ })).not.toBeInTheDocument();
   });
 });
